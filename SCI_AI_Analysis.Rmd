@@ -1,0 +1,136 @@
+---
+title: "SCI Analysis"
+author: "Beau LeBlond"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(predtools)
+library(glmnetUtils)
+library(tableone)
+library(rcompanion)
+library(corrplot)
+library(randomForest)
+library(Matrix)
+library(dplyr)
+library(pROC)
+library(ggplot2)
+require(UsingR)
+require(tgsify)
+require(rms)
+require(rstanarm)
+require(kableExtra)
+library(sjPlot)
+```
+
+```{r}
+#data("gusto")
+spinal_df <- read.csv("VCU_SCI_cleaned.csv", stringsAsFactors = TRUE)
+head(spinal_df)
+```
+
+```{r}
+columns_to_standardize = c('Age', "Partnered", "Educ_Level", "Employed_or_Student", "Rec_Hours", 'Violence', 'Female_or_Trans', 'Underr_Minority', 'Complete_Inj', 'Tetraplegia')
+#spinal_df[columns_to_standardize] <- scale(spinal_df[columns_to_standardize])
+spinal_df
+```
+```{r}
+#Complete_Inj
+f1 <- UTI_Binary ~ Complete_Inj + Rec_Hours + Complete_Inj*Rec_Hours
+#f1 <- UTI_Binary ~ Age + Rec_Hours
+l1 <- lrm(f1, data = spinal_df, x=TRUE, y=TRUE)
+l1
+```
+
+```{r}
+# Wald 95% CI for exp(B)
+b  <- coef(l1)
+se <- sqrt(diag(vcov(l1)))
+
+or_table <- data.frame(
+  Term     = names(b),
+  B        = b,
+  SE       = se,
+  OR       = exp(b),
+  CI_lower = exp(b - 1.96 * se),
+  CI_upper = exp(b + 1.96 * se),
+  p        = 2 * pnorm(abs(b / se), lower.tail = FALSE)
+)
+rownames(or_table) <- NULL
+print(or_table, digits = 3)
+```
+```{r}
+#Complete_Inj
+f1 <- UTI_Binary ~ Educ_Level + Rec_Hours + Educ_Level*Rec_Hours
+#f1 <- UTI_Binary ~ Age + Rec_Hours
+l1 <- lrm(f1, data = spinal_df, x=TRUE, y=TRUE)
+l1
+```
+
+```{r}
+f1 <- UTI_Binary ~ Age + Rec_Hours + Age %ia% Rec_Hours
+#f1 <- UTI_Binary ~ Age + Rec_Hours
+l1 <- lrm(f1, data = spinal_df, x=TRUE, y=TRUE)
+l1
+```
+
+```{r}
+b3  <- coef(l1)["Age * Rec_Hours"]
+se3 <- sqrt(vcov(l1)["Age * Rec_Hours", "Age * Rec_Hours"])
+exp(100 * b3)                                  # ratio of ORs
+exp(100 * (b3 + c(-1.96, 1.96) * se3))
+```
+
+
+```{r, echo=FALSE}
+i1 <- residuals(l1, "dfbetas", pl="loess")
+for(n in colnames(i1)) plot(i1[,n], ylab = n, col = c("black"))
+i2 <- residuals(l1, "dffits")
+plot(residuals(l1, "dffits"))
+```
+
+```{r echo=FALSE}
+l2 <- lrm(
+  UTI_Binary ~ Age + Rec_Hours,
+  data = spinal_df,
+  x = TRUE,
+  y = TRUE
+)
+
+lrtest(l2, l1)
+```
+
+
+```{r}
+library(ggplot2)
+
+p <- plot_model(
+  l1,
+  type = "pred",
+  terms = c("Rec_Hours [all]", "Age [22.5, 48, 71]")
+) +
+  labs(
+    title = NULL,          # removes title
+    x = "Weekly Recreation Hours",
+    y = "Predicted Probability of UTI",
+    color = "Age"
+  )
+ggsave(
+  filename = "logistic_predicted_uti_by_age.png",
+  plot = p,
+  width = 6,
+  height = 4,
+  dpi = 300
+)
+p
+```
+
+
+
+
+
